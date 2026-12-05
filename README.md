@@ -8,14 +8,14 @@ A collection of web applications created by Yusuke Gushiken
 
 - [01: テ〜ブル万華鏡／Table Kaleid](https://yusukegushiken-coder.github.io/94-apps/01_Tabel_Kaleid/)
 
-WEBカメラを使って、身の回りのものでカレイドパターンを作成して遊ぶWEBアプリケーションです。  
+Webカメラを使って、身の回りのものでカレイドパターンを作成して遊ぶWebアプリケーションです。  
 A web application that uses your webcam to create kaleidoscope patterns from objects around you.  
 
 
 
 - [02: ピクソニフアシッドデジタルイメージ／PIXONIF ACID Digital Image](https://yusukegushiken-coder.github.io/94-apps/02_pixonif_ACID_Digital_Image/)
 
-画像ファイルを使ってアシッド・サウンドを鳴らすWEBアプリケーションです。  
+画像ファイルを使ってアシッド・サウンドを鳴らすWebアプリケーションです。  
 A web application that lets you play acid sounds using digital image files.
 
 
