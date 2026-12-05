@@ -22,5 +22,5 @@ A web application that lets you play acid sounds using digital image files.
 
 **[03: データモッシャー／DATAMOSHER](https://yusukegushiken-coder.github.io/94-apps/03_DATAMOSHER/)**
 
-二つの映像ファイルのつなぎ目でデータモッシュを作り出すWebアプリケーションです。
+二つの映像ファイルのつなぎ目でデータモッシュを作り出すWebアプリケーションです。  
 A web application that creates datamoshing effects at the transition between two video files.
