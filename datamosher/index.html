@@ -1,0 +1,2396 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>データモッシャー (DATAMOSHER) — 本格データモッシュ制作スタジオ</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- MP4 & WebM Container Muxers (正確な再生時間メタデータ付きコンテナ生成用) -->
+  <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/webm-muxer@5.0.2/build/webm-muxer.min.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              bg: '#08090d',
+              panel: '#0f1118',
+              card: '#151822',
+              border: '#232838',
+              neon: '#00ff9d',
+              cyan: '#00d2ff',
+              danger: '#ff2a6d',
+              bloom: '#b537f2',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* カスタムスタジオスタイル & グリッチアニメーション */
+    body {
+      background-color: #08090d;
+      color: #e2e8f0;
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(0, 255, 157, 0.04) 0%, transparent 40%),
+        radial-gradient(circle at 85% 85%, rgba(0, 210, 255, 0.04) 0%, transparent 40%),
+        linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+    }
+
+    /* カスタムレンジスライダー */
+    input[type='range'] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type='range']::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #232838;
+    }
+    input[type='range']::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #00ff9d;
+      border: 2px solid #08090d;
+      margin-top: -5px;
+      box-shadow: 0 0 10px rgba(0, 255, 157, 0.6);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    input[type='range']::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #00d2ff;
+      box-shadow: 0 0 12px rgba(0, 210, 255, 0.8);
+    }
+
+    /* 削除されたIフレームの赤点滅アニメーション */
+    @keyframes deletedPulse {
+      0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+        box-shadow: 0 0 10px rgba(255, 42, 109, 0.8);
+      }
+      50% {
+        opacity: 0.45;
+        transform: scale(0.92);
+        box-shadow: 0 0 2px rgba(255, 42, 109, 0.2);
+      }
+    }
+    .chunk-deleted {
+      animation: deletedPulse 1.1s infinite ease-in-out;
+    }
+
+    /* Bloom複製フレームの光彩 */
+    @keyframes bloomGlow {
+      0%, 100% {
+        box-shadow: 0 0 8px rgba(181, 55, 242, 0.65);
+      }
+      50% {
+        box-shadow: 0 0 14px rgba(181, 55, 242, 0.95);
+      }
+    }
+    .chunk-bloom {
+      animation: bloomGlow 1.6s infinite ease-in-out;
+    }
+
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f1118;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2a3144;
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #00ff9d;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-[#00ff9d] selection:text-black">
+
+  <!-- トースト通知コンテナ (alert()の代替) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-40 border-b border-studio-border bg-studio-panel/90 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-[#00ff9d] to-[#00d2ff] p-[1px] shadow-[0_0_15px_rgba(0,255,157,0.3)]">
+          <div class="w-full h-full bg-studio-bg rounded-[7px] flex items-center justify-center">
+            <svg class="w-5 h-5 text-[#00ff9d]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z" />
+            </svg>
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-mono font-extrabold text-base sm:text-lg tracking-wider text-white">
+              データモッシャー <span class="text-[#00ff9d]">DATAMOSHER</span>
+            </h1>
+            <span class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-widest rounded bg-[#00ff9d]/10 text-[#00ff9d] border border-[#00ff9d]/30">
+              RIFF AVI Binary Engine v4.0
+            </span>
+          </div>
+          <div class="flex items-center gap-2 mt-0.5">
+            <span class="text-[11px] font-mono font-bold tracking-wider text-[#00ff9d]">
+              designed by YUSUKEGUSHIKEN
+            </span>
+            <span class="text-[11px] text-slate-400 hidden md:inline">— マルチサイズ・マクロブロック動き補償＆RIFF AVIバイナリ外科手術スタジオ</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- WebCodecs サポートステータス -->
+        <div id="webcodecs-status" class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-studio-card border border-studio-border">
+          <span class="w-2 h-2 rounded-full bg-slate-500" id="webcodecs-dot"></span>
+          <span id="webcodecs-label" class="text-slate-300">Checking API...</span>
+        </div>
+
+        <!-- サンプル動画自動生成ボタン -->
+        <button id="btn-generate-samples" type="button" class="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-gradient-to-r from-[#00ff9d]/15 to-[#00d2ff]/15 hover:from-[#00ff9d]/25 hover:to-[#00d2ff]/25 text-[#00ff9d] border border-[#00ff9d]/40 transition-all shadow-[0_0_15px_rgba(0,255,157,0.1)] active:scale-95">
+          <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+          </svg>
+          <span>サンプル動画を自動生成</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインワークスペース -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- STEP 1: 動画ソースの読み込み（2スロット） -->
+    <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 sm:p-6 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2.5 py-0.5 rounded-md font-mono text-xs font-bold bg-[#00ff9d] text-black">STEP 01</span>
+          <h2 class="text-base sm:text-lg font-bold text-white">動画ソースの読み込み（2スロット）</h2>
+        </div>
+        <span class="text-xs text-slate-400">完全ブラウザ内処理（動画データは外部サーバーへ送信されません）</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+        <!-- Clip A スロット -->
+        <div id="dropzone-a" class="group relative rounded-xl border-2 border-dashed border-studio-border hover:border-[#00ff9d] bg-studio-card/60 p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[150px]">
+          <input type="file" id="file-input-a" accept="video/*" class="hidden" />
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-[#00ff9d]/15 text-[#00ff9d] border border-[#00ff9d]/30">CLIP A</span>
+                <h3 class="font-bold text-sm sm:text-base text-white">残像になるベース映像（無傷保持）</h3>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">Clip A 区間は劣化なしで綺麗に再生され、終了地点の絵柄がそのまま Clip B の動きで溶け出します。</p>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-studio-panel border border-studio-border flex items-center justify-center text-[#00ff9d] group-hover:scale-105 transition-transform shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+            </div>
+          </div>
+
+          <div id="info-a" class="mt-4 pt-3 border-t border-studio-border/70 flex items-center justify-between text-xs font-mono text-slate-400">
+            <span>動画をドラッグ＆ドロップ または クリックして選択</span>
+            <span class="text-[#00ff9d]">MP4 / WebM / MOV</span>
+          </div>
+        </div>
+
+        <!-- Clip B スロット -->
+        <div id="dropzone-b" class="group relative rounded-xl border-2 border-dashed border-studio-border hover:border-[#00d2ff] bg-studio-card/60 p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[150px]">
+          <input type="file" id="file-input-b" accept="video/*" class="hidden" />
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-[#00d2ff]/15 text-[#00d2ff] border border-[#00d2ff]/30">CLIP B</span>
+                <h3 class="font-bold text-sm sm:text-base text-white">動きを与えるモーション映像</h3>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">切り替え瞬間のIフレーム（キーフレーム）を削除し、動きベクトルだけで Clip A を引きずります。</p>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-studio-panel border border-studio-border flex items-center justify-center text-[#00d2ff] group-hover:scale-105 transition-transform shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+            </div>
+          </div>
+
+          <div id="info-b" class="mt-4 pt-3 border-t border-studio-border/70 flex items-center justify-between text-xs font-mono text-slate-400">
+            <span>動画をドラッグ＆ドロップ または クリックして選択</span>
+            <span class="text-[#00d2ff]">MP4 / WebM / MOV</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2: カット＆モッシュポイントのタイムライン調整 -->
+    <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 sm:p-6 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2.5 py-0.5 rounded-md font-mono text-xs font-bold bg-[#00d2ff] text-black">STEP 02</span>
+          <h2 class="text-base sm:text-lg font-bold text-white">カット＆モッシュポイントのタイムライン調整</h2>
+        </div>
+        <span class="text-xs font-mono text-slate-400">Clip A の終了地点がそのまま Clip B へ融解する起点になります</span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Clip A プレイヤー & トリム -->
+        <div class="lg:col-span-5 bg-studio-card border border-studio-border rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-mono font-bold text-[#00ff9d]">CLIP A — ベース区間</span>
+            <span id="time-badge-a" class="text-xs font-mono text-slate-300 bg-studio-panel px-2 py-0.5 rounded border border-studio-border">0.00s → 0.00s</span>
+          </div>
+          <div class="relative aspect-video bg-black rounded-lg overflow-hidden border border-studio-border flex items-center justify-center">
+            <video id="video-preview-a" class="w-full h-full object-contain" muted playsinline controls></video>
+            <div id="placeholder-a" class="absolute inset-0 flex flex-col items-center justify-center text-slate-500 text-xs font-mono pointer-events-none">
+              <span>NO VIDEO LOADED</span>
+            </div>
+          </div>
+          <div class="space-y-2.5 pt-1">
+            <div>
+              <div class="flex justify-between text-xs font-mono mb-1">
+                <span class="text-slate-400">終了地点 (Trim End / モッシュ起点)</span>
+                <span id="val-end-a" class="text-[#00ff9d]">2.00s</span>
+              </div>
+              <input type="range" id="slider-end-a" min="0.4" max="10" step="0.05" value="2.0" class="w-full" disabled />
+            </div>
+            <div>
+              <div class="flex justify-between text-xs font-mono mb-1">
+                <span class="text-slate-400">開始位置 (Trim Start)</span>
+                <span id="val-start-a" class="text-slate-300">0.00s</span>
+              </div>
+              <input type="range" id="slider-start-a" min="0" max="10" step="0.05" value="0" class="w-full" disabled />
+            </div>
+          </div>
+        </div>
+
+        <!-- 中央: モッシュ起点フレームサムネイル（Clip A 最終フレーム） -->
+        <div class="lg:col-span-2 flex flex-col items-center justify-center bg-studio-card/80 border border-[#00ff9d]/30 rounded-xl p-3 space-y-2 self-stretch">
+          <div class="text-center">
+            <span class="inline-block px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#ff2a6d]/20 text-[#ff2a6d] border border-[#ff2a6d]/40">
+              MOSH ORIGIN
+            </span>
+            <p class="text-[11px] font-bold text-white mt-1">起点フレーム</p>
+            <p class="text-[10px] text-slate-400">Clip A 終了地点</p>
+          </div>
+
+          <div class="w-full aspect-video bg-black rounded-lg overflow-hidden border border-[#00ff9d]/50 relative flex items-center justify-center shadow-[0_0_15px_rgba(0,255,157,0.15)]">
+            <canvas id="origin-thumb-canvas" width="320" height="184" class="w-full h-full object-cover"></canvas>
+            <span id="origin-thumb-empty" class="absolute text-[10px] font-mono text-slate-500">待機中</span>
+          </div>
+
+          <div class="flex items-center gap-1 text-[#00ff9d] text-xs font-mono">
+            <span>A</span>
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+            </svg>
+            <span class="text-[#ff2a6d] line-through">[I]</span>
+            <span class="text-[#00d2ff]">B(P)</span>
+          </div>
+        </div>
+
+        <!-- Clip B プレイヤー & トリム -->
+        <div class="lg:col-span-5 bg-studio-card border border-studio-border rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-mono font-bold text-[#00d2ff]">CLIP B — モーション区間</span>
+            <span id="time-badge-b" class="text-xs font-mono text-slate-300 bg-studio-panel px-2 py-0.5 rounded border border-studio-border">0.00s → 0.00s</span>
+          </div>
+          <div class="relative aspect-video bg-black rounded-lg overflow-hidden border border-studio-border flex items-center justify-center">
+            <video id="video-preview-b" class="w-full h-full object-contain" muted playsinline controls></video>
+            <div id="placeholder-b" class="absolute inset-0 flex flex-col items-center justify-center text-slate-500 text-xs font-mono pointer-events-none">
+              <span>NO VIDEO LOADED</span>
+            </div>
+          </div>
+          <div class="space-y-2.5 pt-1">
+            <div>
+              <div class="flex justify-between text-xs font-mono mb-1">
+                <span class="text-slate-400">開始位置 (Trim Start / モッシュ発動点)</span>
+                <span id="val-start-b" class="text-[#00d2ff]">0.00s</span>
+              </div>
+              <input type="range" id="slider-start-b" min="0" max="10" step="0.05" value="0" class="w-full" disabled />
+            </div>
+            <div>
+              <div class="flex justify-between text-xs font-mono mb-1">
+                <span class="text-slate-400">使用長さ (Duration)</span>
+                <span id="val-dur-b" class="text-[#00d2ff]">3.00s</span>
+              </div>
+              <input type="range" id="slider-dur-b" min="0.5" max="10" step="0.05" value="3.0" class="w-full" disabled />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 3: モッシュ・エンジン & パラメータ設定 -->
+    <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 sm:p-6 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2.5 py-0.5 rounded-md font-mono text-xs font-bold bg-[#b537f2] text-white">STEP 03</span>
+          <h2 class="text-base sm:text-lg font-bold text-white">マクロブロック構造 &amp; モッシュパラメータ設定</h2>
+        </div>
+
+        <span class="px-3 py-1 rounded-lg text-xs font-mono font-bold bg-[#00d2ff]/15 text-[#00d2ff] border border-[#00d2ff]/40">
+          RIFF AVI Binary Surgery + Multi-Block Motion Engine
+        </span>
+      </div>
+
+      <!-- エンジン説明バナー -->
+      <div id="engine-desc-banner" class="mb-5 p-3.5 rounded-xl bg-studio-card border border-[#00d2ff]/25 flex items-start gap-3 text-xs">
+        <div class="w-5 h-5 rounded-full bg-[#00d2ff]/15 text-[#00d2ff] flex items-center justify-center font-mono font-bold shrink-0 mt-0.5">⚡</div>
+        <div class="space-y-1">
+          <p class="font-bold text-white">RIFF AVI Binary Surgery（マルチサイズ・マクロブロック切替 ＋ モーションベクトル・スムージング）</p>
+          <p class="text-slate-400">ブロックサイズを <code class="text-[#00ff9d]">4×4 / 8×8</code> にすると高精細で滑らかな引きずりに、<code class="text-[#00d2ff]">16×16 / 32×32</code> で王道のタイル崩壊になります。さらに隣接ブロック間で動きベクトルを平均化することで、破損ノイズゼロのまま角張りを和らげます。</p>
+        </div>
+      </div>
+
+      <!-- パラメータグリッド -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- 1. マクロブロックサイズ切替 (4x4 / 8x8 / 16x16 / 32x32) -->
+        <div class="bg-studio-card border border-studio-border rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="select-block-size" class="text-xs font-mono font-bold text-slate-300">マクロブロックサイズ</label>
+            <span id="badge-block-size" class="px-2 py-0.5 rounded bg-[#00ff9d]/20 text-[#00ff9d] border border-[#00ff9d]/40 font-mono text-xs font-bold">8×8 (高精細)</span>
+          </div>
+          <select id="select-block-size" class="w-full bg-studio-bg border border-studio-border rounded-lg px-2.5 py-2 text-xs font-mono text-white font-bold focus:outline-none focus:border-[#00ff9d]">
+            <option value="4">4×4 px（超微細・粒状スムース引きずり）</option>
+            <option value="8" selected>8×8 px（高精細・H.264風滑らかモッシュ）</option>
+            <option value="16">16×16 px（王道・クラシック Xvid / AVI 風）</option>
+            <option value="32">32×32 px（ダイナミック・大ブロック崩壊）</option>
+          </select>
+          <p class="text-[11px] text-slate-400">小さいほど高精細に、大きいほど四角いブロックのグリッチ感が強調されます。</p>
+        </div>
+
+        <!-- 2. モーションベクトル・スムージング (隣接ブロック間の動き平均化) -->
+        <div class="bg-studio-card border border-studio-border rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="slider-mv-smooth" class="text-xs font-mono font-bold text-slate-300">動きベクトル・スムージング</label>
+            <span id="val-mv-smooth" class="px-2 py-0.5 rounded bg-[#00d2ff]/20 text-[#00d2ff] border border-[#00d2ff]/40 font-mono text-xs font-bold">60% (滑らか)</span>
+          </div>
+          <input type="range" id="slider-mv-smooth" min="0" max="100" step="5" value="60" class="w-full" />
+          <p class="text-[11px] text-slate-400">隣接ブロック同士の動きベクトルを空間平均化し、ブロックの段差や角張りを和らげます。</p>
+        </div>
+
+        <!-- 3. Bloom強度（Pフレーム複製数: 0〜45フレーム） -->
+        <div class="bg-studio-card border border-studio-border rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="slider-bloom" class="text-xs font-mono font-bold text-slate-300">Bloom強度 (Pフレーム複製)</label>
+            <span id="val-bloom" class="px-2 py-0.5 rounded bg-[#b537f2]/20 text-[#b537f2] border border-[#b537f2]/40 font-mono text-xs font-bold">14 フレーム</span>
+          </div>
+          <input type="range" id="slider-bloom" min="0" max="45" step="1" value="14" class="w-full" />
+          <p class="text-[11px] text-slate-400">Clip B 直後の動きPフレームを連続複製（0〜45F）し、Aの残像を極限まで引きずります。</p>
+        </div>
+
+        <!-- 4. ブロック崩壊 / 残差カット強度 -->
+        <div class="bg-studio-card border border-studio-border rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="slider-corruption" class="text-xs font-mono font-bold text-slate-300">Clip B 破壊強度 (残差カット)</label>
+            <span id="val-corruption" class="px-2 py-0.5 rounded bg-[#ff2a6d]/20 text-[#ff2a6d] border border-[#ff2a6d]/40 font-mono text-xs font-bold">85% (激しく崩壊)</span>
+          </div>
+          <input type="range" id="slider-corruption" min="0" max="100" step="1" value="85" class="w-full" />
+          <p class="text-[11px] text-slate-400">0%で徐々にBの色が混ざり、85%以上で新しい色の上書きをゼロにしてAの絵柄だけで引きずります。</p>
+        </div>
+
+        <!-- 5. 後続Iフレーム全削除トグル -->
+        <div class="bg-studio-card border border-studio-border rounded-xl p-4 space-y-2 flex flex-col justify-between">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-mono font-bold text-slate-300">後続Iフレーム全削除</span>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="toggle-strip-all-i" checked class="sr-only peer" />
+                <div class="w-9 h-5 bg-studio-bg border border-studio-border rounded-full peer peer-checked:bg-[#00ff9d] transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white peer-checked:after:bg-black after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+              </label>
+            </div>
+            <p class="text-[11px] text-slate-400">Clip B 内で発生するすべてのキーフレーム挿入をブロックし、最後まで残像を維持します。</p>
+          </div>
+          <div class="text-[10px] font-mono text-[#00ff9d]" id="strip-all-i-status">ON: 全Iフレームをストリップ</div>
+        </div>
+
+        <!-- 6. 出力解像度 & FPS & 出力フォーマット -->
+        <div class="bg-studio-card border border-studio-border rounded-xl p-4 space-y-2">
+          <label class="block text-xs font-mono font-bold text-slate-300">書き出し解像度 / FPS / 形式</label>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="select-res" class="bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-[#00ff9d]">
+              <option value="1920x1080">1920×1080 (Full HD)</option>
+              <option value="1080x1920">1080×1920 (Full HD縦)</option>
+              <option value="1280x720" selected>1280×720 (HD)</option>
+              <option value="640x368">640×368 (軽量SD)</option>
+              <option value="480x480">480×480 (1:1)</option>
+              <option value="368x640">368×640 (縦SD)</option>
+            </select>
+            <select id="select-fps" class="bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-[#00ff9d]">
+              <option value="24">24 fps</option>
+              <option value="30" selected>30 fps</option>
+            </select>
+          </div>
+          <select id="select-format" class="w-full bg-studio-bg border border-studio-border rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#00d2ff] font-bold focus:outline-none focus:border-[#00d2ff]">
+            <option value="mp4" selected>出力形式: MP4 (H.264 / mp4-muxer)</option>
+            <option value="webm">出力形式: WebM (VP8 / webm-muxer)</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 4: 生成プロセス可視化＆プレビュー・書き出し -->
+    <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 sm:p-6 shadow-xl space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2.5 py-0.5 rounded-md font-mono text-xs font-bold bg-[#ff2a6d] text-white">STEP 04</span>
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-white">データモッシュ生成 &amp; チャンク・バイナリ解析</h2>
+            <p class="text-xs text-slate-400">Iフレーム削除・Pフレーム複製・コンテナマルチプレクスのリアルタイム可視化</p>
+          </div>
+        </div>
+
+        <button id="btn-generate-mosh" type="button" class="px-6 py-3 rounded-xl font-bold text-sm sm:text-base bg-gradient-to-r from-[#00ff9d] to-[#00d2ff] hover:brightness-110 text-black shadow-[0_0_25px_rgba(0,255,157,0.35)] transition-all flex items-center justify-center gap-2.5 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span>データモッシュを生成</span>
+        </button>
+      </div>
+
+      <!-- 進捗バー & ステータス -->
+      <div class="bg-studio-card border border-studio-border rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+          <span id="process-status-text" class="text-slate-300">準備完了 — Clip A と Clip B をセットして生成ボタンを押してください</span>
+          <span id="process-percent" class="text-[#00ff9d] font-bold">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-studio-bg rounded-full overflow-hidden border border-studio-border">
+          <div id="process-progress-bar" class="h-full w-0 bg-gradient-to-r from-[#00ff9d] via-[#00d2ff] to-[#b537f2] transition-all duration-150"></div>
+        </div>
+      </div>
+
+      <!-- チャンクストリーム・ビジュアライザー & バイナリHEXヘッダログ -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-8 bg-studio-card border border-studio-border rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-[#00ff9d] animate-ping"></span>
+              <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-200">Chunk Stream Inspector</h3>
+            </div>
+            <!-- 凡例 -->
+            <div class="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
+              <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded bg-[#00ff9d]"></span> [I]</span>
+              <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded bg-[#00d2ff]"></span> [P]</span>
+              <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded bg-[#ff2a6d]"></span> [✕ 削除I/境界]</span>
+              <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded bg-[#b537f2]"></span> [P×N Bloom]</span>
+            </div>
+          </div>
+
+          <div id="chunk-visualizer" class="min-h-[92px] max-h-[140px] overflow-y-auto p-3 rounded-lg bg-studio-bg border border-studio-border flex flex-wrap gap-1.5 content-start font-mono text-[10px]">
+            <span class="text-slate-500 self-center mx-auto">生成を開始すると、圧縮フレームチャンクの外科手術ログが表示されます...</span>
+          </div>
+
+          <!-- チャンク統計カウンター -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
+            <div class="bg-studio-bg/80 border border-studio-border rounded-lg px-3 py-1.5 flex justify-between">
+              <span class="text-slate-400">出力フレーム:</span>
+              <span id="stat-total" class="text-white font-bold">0</span>
+            </div>
+            <div class="bg-studio-bg/80 border border-studio-border rounded-lg px-3 py-1.5 flex justify-between">
+              <span class="text-slate-400">保持 I-Frame:</span>
+              <span id="stat-kept-i" class="text-[#00ff9d] font-bold">0</span>
+            </div>
+            <div class="bg-studio-bg/80 border border-studio-border rounded-lg px-3 py-1.5 flex justify-between">
+              <span class="text-slate-400">削除チャンク:</span>
+              <span id="stat-del-i" class="text-[#ff2a6d] font-bold">0</span>
+            </div>
+            <div class="bg-studio-bg/80 border border-studio-border rounded-lg px-3 py-1.5 flex justify-between">
+              <span class="text-slate-400">Bloom 複製P:</span>
+              <span id="stat-bloom-p" class="text-[#b537f2] font-bold">0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- バイナリHEXヘッダインスペクター -->
+        <div class="lg:col-span-4 bg-studio-card border border-studio-border rounded-xl p-4 flex flex-col justify-between space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[#00d2ff]">Binary Hex Header Log</h3>
+            <span class="text-[10px] font-mono text-slate-400">0x0000..</span>
+          </div>
+          <pre id="hex-header-log" class="flex-1 min-h-[128px] max-h-[175px] overflow-y-auto p-2.5 rounded-lg bg-studio-bg border border-studio-border font-mono text-[10px] leading-relaxed text-slate-300 whitespace-pre-wrap">待機中... チャンク先頭バイトとRIFF/コーデックヘッダがここに表示されます。</pre>
+        </div>
+      </div>
+
+      <!-- プレビューモニター & 書き出し・ダウンロードエリア -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- プレビューモニター -->
+        <div class="lg:col-span-8 bg-studio-card border border-studio-border rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span id="monitor-badge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-700 text-slate-200">MONITOR</span>
+              <h3 class="text-xs sm:text-sm font-bold text-white">出力プレビューモニター</h3>
+            </div>
+
+            <!-- A/B 比較モード切替 -->
+            <div id="ab-compare-controls" class="hidden items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 text-xs font-mono text-slate-300 cursor-pointer select-none bg-studio-panel px-2.5 py-1 rounded-lg border border-studio-border">
+                <input type="checkbox" id="toggle-ab-compare" class="accent-[#00ff9d]" />
+                <span>モッシュ起点フレームとA/B比較</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- ビデオ / ライブデコード表示枠 -->
+          <div id="output-stage" class="relative aspect-video bg-black rounded-xl overflow-hidden border border-studio-border flex items-center justify-center select-none">
+            <!-- 生成中のライブ描画用キャンバス -->
+            <canvas id="live-render-canvas" class="w-full h-full object-contain"></canvas>
+
+            <!-- 完成後の再生用ビデオプレイヤー (標準controlsも併用) -->
+            <video id="output-video" class="hidden w-full h-full object-contain" loop playsinline controls></video>
+
+            <!-- A/B 比較オーバーレイ（Clip A最終フレーム） -->
+            <div id="ab-overlay-wrapper" class="hidden absolute inset-0 overflow-hidden pointer-events-none" style="width: 50%;">
+              <img id="ab-origin-img" alt="Mosh Origin Frame" class="w-full h-full object-contain max-w-none" />
+              <span class="absolute top-3 left-3 px-2 py-0.5 rounded bg-black/75 text-[#00ff9d] font-mono text-[10px] border border-[#00ff9d]/40">
+                BEFORE (Clip A 起点)
+              </span>
+            </div>
+            <div id="ab-divider-line" class="hidden absolute top-0 bottom-0 w-0.5 bg-[#00ff9d] shadow-[0_0_10px_#00ff9d] pointer-events-none" style="left: 50%;">
+              <div class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black border-2 border-[#00ff9d] flex items-center justify-center text-[#00ff9d] text-[10px] font-mono font-bold">
+                ⇄
+              </div>
+            </div>
+            <input type="range" id="ab-split-slider" min="0" max="100" value="50" class="hidden absolute inset-0 w-full h-full opacity-0 cursor-ew-resize z-20" />
+
+            <!-- 初期待機オーバーレイ -->
+            <div id="output-empty-state" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 pointer-events-none">
+              <div class="w-12 h-12 rounded-full bg-studio-panel border border-studio-border flex items-center justify-center text-slate-500 mb-2">
+                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <p class="text-xs font-mono text-slate-400">OUTPUT PREVIEW READY</p>
+              <p class="text-[11px] text-slate-500 mt-1">モッシュ生成を実行すると、再生時間メタデータ付きのMP4/WebM映像が生成されます</p>
+            </div>
+          </div>
+
+          <!-- 再生コントロール（ループ・再生/一時停止・コマ送り・検証済み再生時間） -->
+          <div id="playback-toolbar" class="hidden flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="btn-play-pause" class="px-3 py-1.5 rounded-lg bg-studio-panel hover:bg-studio-border border border-studio-border text-xs font-mono font-bold text-white flex items-center gap-1.5">
+                <span id="play-pause-icon">⏸</span>
+                <span id="play-pause-text">一時停止</span>
+              </button>
+              <button type="button" id="btn-step-back" class="px-2.5 py-1.5 rounded-lg bg-studio-panel hover:bg-studio-border border border-studio-border text-xs font-mono text-slate-200" title="1フレーム戻る">
+                -1F
+              </button>
+              <button type="button" id="btn-step-forward" class="px-2.5 py-1.5 rounded-lg bg-studio-panel hover:bg-studio-border border border-studio-border text-xs font-mono text-slate-200" title="1フレーム進む">
+                +1F
+              </button>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <span id="output-timecode" class="text-xs font-mono text-[#00ff9d] font-bold">0.00s / 0.00s</span>
+              <label class="inline-flex items-center gap-1.5 text-xs font-mono text-slate-300 cursor-pointer">
+                <input type="checkbox" id="toggle-loop" checked class="accent-[#00ff9d]" />
+                <span>ループ</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- 書き出し & ダウンロードパネル -->
+        <div class="lg:col-span-4 bg-studio-card border border-studio-border rounded-xl p-5 flex flex-col justify-between space-y-5 self-stretch">
+          <div class="space-y-3">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#00d2ff]"></span>
+              <h3 class="text-sm font-bold text-white">書き出し &amp; ダウンロード</h3>
+            </div>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              正規のコンテナヘッダ（再生時間・シーク情報付き）でマルチプレクスされた動画ファイルを保存します。
+            </p>
+
+            <!-- 出力メタ情報 -->
+            <div class="bg-studio-bg border border-studio-border rounded-xl p-3.5 space-y-2 text-xs font-mono">
+              <div class="flex justify-between gap-2">
+                <span class="text-slate-400 shrink-0">エンジン:</span>
+                <span id="export-meta-engine" class="text-white text-right truncate">-</span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="text-slate-400 shrink-0">コンテナ形式:</span>
+                <span id="export-meta-format" class="text-[#00d2ff] text-right">-</span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="text-slate-400 shrink-0">解像度 / FPS:</span>
+                <span id="export-meta-res" class="text-white text-right">-</span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="text-slate-400 shrink-0">再生時間:</span>
+                <span id="export-meta-duration" class="text-[#00ff9d] font-bold text-right">-</span>
+              </div>
+              <div class="flex justify-between gap-2">
+                <span class="text-slate-400 shrink-0">ファイルサイズ:</span>
+                <span id="export-meta-size" class="text-[#00ff9d] text-right">-</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            <button id="btn-download-video" type="button" disabled class="w-full py-3.5 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-[#00d2ff] to-[#00ff9d] text-black shadow-[0_0_20px_rgba(0,210,255,0.25)] hover:brightness-110 transition-all flex items-center justify-center gap-2 disabled:opacity-35 disabled:cursor-not-allowed active:scale-95">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span id="btn-download-label">動画をダウンロード</span>
+            </button>
+
+            <!-- Engine 2 用：破壊済み生RIFF AVIダウンロードボタン -->
+            <button id="btn-download-raw-avi" type="button" class="hidden w-full py-2.5 px-3 rounded-xl font-mono font-bold text-xs bg-studio-bg hover:bg-studio-border text-[#00d2ff] border border-[#00d2ff]/40 transition-all items-center justify-center gap-2">
+              <span>破壊済み生 RIFF AVI バイナリ (.avi) を保存</span>
+            </button>
+
+            <p class="text-[11px] text-center text-slate-500 font-mono">
+              ※ mp4-muxer / webm-muxer による正規コンテナ出力
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- フッター -->
+  <footer class="border-t border-studio-border bg-studio-panel/60 py-4 px-4 sm:px-6 text-center text-xs font-mono text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
+    <span>データモッシャー (DATAMOSHER) — Multi-Size Macroblock &amp; Smoothed Motion Vector RIFF AVI Datamosh Engine</span>
+    <span class="text-[#00ff9d] font-bold tracking-wider">designed by YUSUKEGUSHIKEN</span>
+  </footer>
+
+  <!-- メインアプリケーションロジック -->
+  <script>
+    (() => {
+      'use strict';
+
+      // ==========================================
+      // 1. アプリケーション状態管理
+      // ==========================================
+      const state = {
+        clipA: {
+          file: null,
+          url: null,
+          duration: 0,
+          start: 0,
+          end: 2.0,
+        },
+        clipB: {
+          file: null,
+          url: null,
+          duration: 0,
+          start: 0,
+          clipDuration: 3.0,
+        },
+        originDataUrl: null,
+        outputBlob: null,
+        outputUrl: null,
+        outputExt: 'mp4',
+        rawAviBlob: null,
+        rawAviUrl: null,
+        isProcessing: false,
+      };
+
+      // ==========================================
+      // 2. DOM要素の参照キャッシュ
+      // ==========================================
+      const el = {
+        toastContainer: document.getElementById('toast-container'),
+        webcodecsStatus: document.getElementById('webcodecs-status'),
+        webcodecsDot: document.getElementById('webcodecs-dot'),
+        webcodecsLabel: document.getElementById('webcodecs-label'),
+        btnGenerateSamples: document.getElementById('btn-generate-samples'),
+
+        // Step 1
+        dropzoneA: document.getElementById('dropzone-a'),
+        fileInputA: document.getElementById('file-input-a'),
+        infoA: document.getElementById('info-a'),
+        dropzoneB: document.getElementById('dropzone-b'),
+        fileInputB: document.getElementById('file-input-b'),
+        infoB: document.getElementById('info-b'),
+
+        // Step 2
+        videoPreviewA: document.getElementById('video-preview-a'),
+        placeholderA: document.getElementById('placeholder-a'),
+        timeBadgeA: document.getElementById('time-badge-a'),
+        sliderEndA: document.getElementById('slider-end-a'),
+        valEndA: document.getElementById('val-end-a'),
+        sliderStartA: document.getElementById('slider-start-a'),
+        valStartA: document.getElementById('val-start-a'),
+
+        videoPreviewB: document.getElementById('video-preview-b'),
+        placeholderB: document.getElementById('placeholder-b'),
+        timeBadgeB: document.getElementById('time-badge-b'),
+        sliderStartB: document.getElementById('slider-start-b'),
+        valStartB: document.getElementById('val-start-b'),
+        sliderDurB: document.getElementById('slider-dur-b'),
+        valDurB: document.getElementById('val-dur-b'),
+
+        originThumbCanvas: document.getElementById('origin-thumb-canvas'),
+        originThumbEmpty: document.getElementById('origin-thumb-empty'),
+
+        // Step 3
+        selectBlockSize: document.getElementById('select-block-size'),
+        badgeBlockSize: document.getElementById('badge-block-size'),
+        sliderMvSmooth: document.getElementById('slider-mv-smooth'),
+        valMvSmooth: document.getElementById('val-mv-smooth'),
+        sliderBloom: document.getElementById('slider-bloom'),
+        valBloom: document.getElementById('val-bloom'),
+        sliderCorruption: document.getElementById('slider-corruption'),
+        valCorruption: document.getElementById('val-corruption'),
+        toggleStripAllI: document.getElementById('toggle-strip-all-i'),
+        stripAllIStatus: document.getElementById('strip-all-i-status'),
+        selectRes: document.getElementById('select-res'),
+        selectFps: document.getElementById('select-fps'),
+        selectFormat: document.getElementById('select-format'),
+
+        // Step 4
+        btnGenerateMosh: document.getElementById('btn-generate-mosh'),
+        processStatusText: document.getElementById('process-status-text'),
+        processPercent: document.getElementById('process-percent'),
+        processProgressBar: document.getElementById('process-progress-bar'),
+
+        chunkVisualizer: document.getElementById('chunk-visualizer'),
+        statTotal: document.getElementById('stat-total'),
+        statKeptI: document.getElementById('stat-kept-i'),
+        statDelI: document.getElementById('stat-del-i'),
+        statBloomP: document.getElementById('stat-bloom-p'),
+        hexHeaderLog: document.getElementById('hex-header-log'),
+
+        monitorBadge: document.getElementById('monitor-badge'),
+        abCompareControls: document.getElementById('ab-compare-controls'),
+        toggleAbCompare: document.getElementById('toggle-ab-compare'),
+        outputStage: document.getElementById('output-stage'),
+        liveRenderCanvas: document.getElementById('live-render-canvas'),
+        outputVideo: document.getElementById('output-video'),
+        abOverlayWrapper: document.getElementById('ab-overlay-wrapper'),
+        abOriginImg: document.getElementById('ab-origin-img'),
+        abDividerLine: document.getElementById('ab-divider-line'),
+        abSplitSlider: document.getElementById('ab-split-slider'),
+        outputEmptyState: document.getElementById('output-empty-state'),
+
+        playbackToolbar: document.getElementById('playback-toolbar'),
+        btnPlayPause: document.getElementById('btn-play-pause'),
+        playPauseIcon: document.getElementById('play-pause-icon'),
+        playPauseText: document.getElementById('play-pause-text'),
+        btnStepBack: document.getElementById('btn-step-back'),
+        btnStepForward: document.getElementById('btn-step-forward'),
+        outputTimecode: document.getElementById('output-timecode'),
+        toggleLoop: document.getElementById('toggle-loop'),
+
+        exportMetaEngine: document.getElementById('export-meta-engine'),
+        exportMetaFormat: document.getElementById('export-meta-format'),
+        exportMetaRes: document.getElementById('export-meta-res'),
+        exportMetaDuration: document.getElementById('export-meta-duration'),
+        exportMetaSize: document.getElementById('export-meta-size'),
+        btnDownloadVideo: document.getElementById('btn-download-video'),
+        btnDownloadLabel: document.getElementById('btn-download-label'),
+        btnDownloadRawAvi: document.getElementById('btn-download-raw-avi'),
+      };
+
+      // ==========================================
+      // 3. ユーティリティ関数
+      // ==========================================
+
+      function showToast(message, type = 'info') {
+        const colors = {
+          info: 'border-[#00d2ff]/50 bg-[#0f1118]/95 text-slate-100',
+          success: 'border-[#00ff9d]/50 bg-[#0f1118]/95 text-[#00ff9d]',
+          error: 'border-[#ff2a6d]/60 bg-[#0f1118]/95 text-[#ff2a6d]',
+          warn: 'border-amber-400/50 bg-[#0f1118]/95 text-amber-300',
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-mono transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        el.toastContainer.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 4200);
+      }
+
+      function updateProgress(percent, text) {
+        const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+        el.processProgressBar.style.width = `${clamped}%`;
+        el.processPercent.textContent = `${clamped}%`;
+        if (text) {
+          el.processStatusText.textContent = text;
+        }
+      }
+
+      function appendHexLog(line) {
+        if (el.hexHeaderLog.textContent.startsWith('待機中')) {
+          el.hexHeaderLog.textContent = '';
+        }
+        el.hexHeaderLog.textContent += `${line}\n`;
+        el.hexHeaderLog.scrollTop = el.hexHeaderLog.scrollHeight;
+      }
+
+      function toHexBytes(uint8Arr, maxBytes = 12) {
+        const len = Math.min(uint8Arr.length, maxBytes);
+        const parts = [];
+        for (let i = 0; i < len; i++) {
+          parts.push(uint8Arr[i].toString(16).padStart(2, '0').toUpperCase());
+        }
+        return parts.join(' ');
+      }
+
+      function seekVideo(video, targetTime) {
+        return new Promise((resolve) => {
+          video.pause();
+          const maxValid = Math.max(0, (video.duration || 0) - 0.01);
+          const safeTime = Math.max(0, Math.min(targetTime, maxValid));
+
+          if (Math.abs(video.currentTime - safeTime) < 0.002 && video.readyState >= 2) {
+            requestAnimationFrame(() => resolve());
+            return;
+          }
+
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            video.removeEventListener('seeked', finish);
+            requestAnimationFrame(() => resolve());
+          };
+
+          video.addEventListener('seeked', finish);
+          video.currentTime = safeTime;
+
+          setTimeout(finish, 400);
+        });
+      }
+
+      function drawVideoCover(ctx, video, destW, destH) {
+        const vw = video.videoWidth || destW;
+        const vh = video.videoHeight || destH;
+        const videoRatio = vw / vh;
+        const destRatio = destW / destH;
+
+        let sx = 0, sy = 0, sw = vw, sh = vh;
+        if (videoRatio > destRatio) {
+          sw = vh * destRatio;
+          sx = (vw - sw) / 2;
+        } else {
+          sh = vw / destRatio;
+          sy = (vh - sh) / 2;
+        }
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, destW, destH);
+      }
+
+      function formatBytes(bytes) {
+        if (!bytes) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return `${(bytes / Math.pow(k, i)).toFixed(2)} ${sizes[i]}`;
+      }
+
+      function checkWebCodecsSupport() {
+        const supported =
+          typeof VideoEncoder !== 'undefined' &&
+          typeof EncodedVideoChunk !== 'undefined' &&
+          typeof VideoFrame !== 'undefined';
+
+        el.webcodecsStatus.classList.remove('hidden');
+        if (supported) {
+          el.webcodecsDot.className = 'w-2 h-2 rounded-full bg-[#00ff9d] shadow-[0_0_8px_#00ff9d]';
+          el.webcodecsLabel.textContent = 'RIFF AVI + Muxer Ready';
+        } else {
+          el.webcodecsDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+          el.webcodecsLabel.textContent = 'Raw RIFF AVI Mode';
+        }
+        return supported;
+      }
+
+      // ==========================================
+      // 4. コンテナマルチプレクサ (MP4 / WebM)
+      // ==========================================
+
+      async function muxFramesToPlayableVideo(canvases, width, height, fps, preferredFormat, onProgress) {
+        if (!canvases || canvases.length === 0) {
+          throw new Error('エンコードするフレームが0枚です');
+        }
+
+        const safeW = width % 2 === 0 ? width : width - 1;
+        const safeH = height % 2 === 0 ? height : height - 1;
+        const frameDurationUs = Math.round(1_000_000 / fps);
+        const totalFrames = canvases.length;
+
+        const formatsToTry = preferredFormat === 'mp4' ? ['mp4', 'webm'] : ['webm', 'mp4'];
+
+        for (const fmt of formatsToTry) {
+          try {
+            if (fmt === 'mp4' && typeof Mp4Muxer !== 'undefined' && typeof VideoEncoder !== 'undefined') {
+              const avcCandidates = [
+                'avc1.640028',
+                'avc1.4D4028',
+                'avc1.42E01F',
+                'avc1.42001E',
+              ];
+              let selectedCodec = null;
+              for (const codec of avcCandidates) {
+                const support = await VideoEncoder.isConfigSupported({
+                  codec,
+                  width: safeW,
+                  height: safeH,
+                  bitrate: safeW >= 1920 ? 12_000_000 : safeW >= 1280 ? 8_000_000 : 3_500_000,
+                  framerate: fps,
+                });
+                if (support.supported) {
+                  selectedCodec = codec;
+                  break;
+                }
+              }
+
+              if (!selectedCodec) continue;
+
+              const muxerTarget = new Mp4Muxer.ArrayBufferTarget();
+              const muxer = new Mp4Muxer.Muxer({
+                target: muxerTarget,
+                video: {
+                  codec: 'avc',
+                  width: safeW,
+                  height: safeH,
+                },
+                fastStart: 'in-memory',
+              });
+
+              let encoderError = null;
+              const encoder = new VideoEncoder({
+                output: (chunk, meta) => {
+                  muxer.addVideoChunk(chunk, meta);
+                },
+                error: (e) => {
+                  encoderError = e;
+                },
+              });
+
+              encoder.configure({
+                codec: selectedCodec,
+                width: safeW,
+                height: safeH,
+                bitrate: safeW >= 1920 ? 12_000_000 : safeW >= 1280 ? 8_000_000 : 3_500_000,
+                framerate: fps,
+              });
+
+              const tmpCanvas = document.createElement('canvas');
+              tmpCanvas.width = safeW;
+              tmpCanvas.height = safeH;
+              const tmpCtx = tmpCanvas.getContext('2d');
+
+              for (let i = 0; i < totalFrames; i++) {
+                if (encoderError) throw encoderError;
+                tmpCtx.drawImage(canvases[i], 0, 0, safeW, safeH);
+                const vf = new VideoFrame(tmpCanvas, {
+                  timestamp: i * frameDurationUs,
+                  duration: frameDurationUs,
+                });
+                encoder.encode(vf, { keyFrame: i % fps === 0 });
+                vf.close();
+
+                if (encoder.encodeQueueSize > 8) {
+                  await encoder.flush();
+                }
+                if (onProgress && i % 4 === 0) {
+                  onProgress(i + 1, totalFrames);
+                }
+              }
+
+              await encoder.flush();
+              encoder.close();
+              muxer.finalize();
+
+              const blob = new Blob([muxerTarget.buffer], { type: 'video/mp4' });
+              return { blob, ext: 'mp4', formatLabel: `MP4 (${selectedCodec})` };
+            }
+
+            if (fmt === 'webm' && typeof WebMMuxer !== 'undefined' && typeof VideoEncoder !== 'undefined') {
+              const muxerTarget = new WebMMuxer.ArrayBufferTarget();
+              const muxer = new WebMMuxer.Muxer({
+                target: muxerTarget,
+                video: {
+                  codec: 'V_VP8',
+                  width: safeW,
+                  height: safeH,
+                  frameRate: fps,
+                },
+              });
+
+              let encoderError = null;
+              const encoder = new VideoEncoder({
+                output: (chunk, meta) => {
+                  muxer.addVideoChunk(chunk, meta);
+                },
+                error: (e) => {
+                  encoderError = e;
+                },
+              });
+
+              encoder.configure({
+                codec: 'vp8',
+                width: safeW,
+                height: safeH,
+                bitrate: safeW >= 1920 ? 12_000_000 : safeW >= 1280 ? 8_000_000 : 3_500_000,
+                framerate: fps,
+              });
+
+              const tmpCanvas = document.createElement('canvas');
+              tmpCanvas.width = safeW;
+              tmpCanvas.height = safeH;
+              const tmpCtx = tmpCanvas.getContext('2d');
+
+              for (let i = 0; i < totalFrames; i++) {
+                if (encoderError) throw encoderError;
+                tmpCtx.drawImage(canvases[i], 0, 0, safeW, safeH);
+                const vf = new VideoFrame(tmpCanvas, {
+                  timestamp: i * frameDurationUs,
+                  duration: frameDurationUs,
+                });
+                encoder.encode(vf, { keyFrame: i % fps === 0 });
+                vf.close();
+
+                if (encoder.encodeQueueSize > 8) {
+                  await encoder.flush();
+                }
+                if (onProgress && i % 4 === 0) {
+                  onProgress(i + 1, totalFrames);
+                }
+              }
+
+              await encoder.flush();
+              encoder.close();
+              muxer.finalize();
+
+              const blob = new Blob([muxerTarget.buffer], { type: 'video/webm' });
+              return { blob, ext: 'webm', formatLabel: 'WebM (VP8 / webm-muxer)' };
+            }
+          } catch (err) {
+            console.warn(`Container muxing (${fmt}) fallback:`, err);
+          }
+        }
+
+        throw new Error('お使いのブラウザはMP4/WebMハードウェアエンコードに対応していません。下の「破壊済み生 RIFF AVI バイナリ (.avi)」から保存してください。');
+      }
+
+      // ==========================================
+      // 5. サンプル動画ジェネレーター (WebCodecs + Muxer)
+      // ==========================================
+
+      async function generateProceduralSampleVideo(type, width = 640, height = 368, durationSec = 2.5, fps = 30) {
+        const totalFrames = Math.round(durationSec * fps);
+        const canvases = [];
+
+        for (let frame = 0; frame < totalFrames; frame++) {
+          const t = frame / fps;
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+
+          if (type === 'A') {
+            // Clip A: 彩度MAXの暖色ベース + 黒とビビッドマゼンタの2色格子模様
+            const grad = ctx.createLinearGradient(0, 0, width, height);
+            grad.addColorStop(0, '#ff0000');
+            grad.addColorStop(0.5, '#ff5500');
+            grad.addColorStop(1, '#ffcc00');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, height);
+
+            const tileSize = 46;
+            for (let y = 0; y < height; y += tileSize) {
+              for (let x = 0; x < width; x += tileSize) {
+                const isEven = ((x / tileSize + y / tileSize) | 0) % 2 === 0;
+                ctx.fillStyle = isEven ? 'rgba(0, 0, 0, 0.85)' : 'rgba(255, 0, 255, 0.82)';
+                ctx.fillRect(x, y, tileSize, tileSize);
+              }
+            }
+
+            const cx = width / 2;
+            const cy = height / 2;
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(Math.sin(t * 1.2) * 0.08);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 64px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('DATAMOSHER', 0, -14);
+
+            ctx.fillStyle = '#ffff00';
+            ctx.font = 'bold 20px "JetBrains Mono", monospace';
+            ctx.fillText('BASE CLIP A', 0, 38);
+            ctx.restore();
+          } else {
+            // Clip B: 寒色系 + 拡大縮小（ズーム）モーションで放射状の動きベクトルを生成
+            ctx.fillStyle = '#060a14';
+            ctx.fillRect(0, 0, width, height);
+
+            const cx = width / 2;
+            const cy = height / 2;
+
+            // 背景の拡大する同心リング（画面全体にズーム方向の動きベクトルを発生）
+            const ringSpacing = 64;
+            const expandOffset = (t * 180) % ringSpacing;
+            ctx.lineWidth = 10;
+            for (let r = expandOffset; r < width * 0.85; r += ringSpacing) {
+              ctx.strokeStyle = (Math.floor((r - expandOffset) / ringSpacing) % 2 === 0)
+                ? 'rgba(0, 210, 255, 0.35)'
+                : 'rgba(56, 189, 248, 0.18)';
+              ctx.beginPath();
+              ctx.arc(cx, cy, r, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+
+            // ダイナミックに拡大縮小（ズームイン・アウト）するビッグタイトル
+            const zoomScale = 1.0 + Math.sin(t * 5.0) * 0.45;
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(zoomScale, zoomScale);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 54px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('DATAMOSHER >>>', 0, -14);
+
+            ctx.fillStyle = '#00d2ff';
+            ctx.font = 'bold 22px "JetBrains Mono", monospace';
+            ctx.fillText('MOTION CLIP B', 0, 36);
+            ctx.restore();
+          }
+
+          canvases.push(canvas);
+        }
+
+        return await muxFramesToPlayableVideo(canvases, width, height, fps, 'mp4');
+      }
+
+      // ==========================================
+      // 6. 動画スロット読み込み & タイムラインUI管理
+      // ==========================================
+
+      async function loadClipVideo(slot, fileOrBlob, displayName) {
+        const isA = slot === 'A';
+        const clipState = isA ? state.clipA : state.clipB;
+        const videoEl = isA ? el.videoPreviewA : el.videoPreviewB;
+        const placeholderEl = isA ? el.placeholderA : el.placeholderB;
+        const infoEl = isA ? el.infoA : el.infoB;
+
+        if (clipState.url) {
+          URL.revokeObjectURL(clipState.url);
+        }
+
+        const url = URL.createObjectURL(fileOrBlob);
+        clipState.file = fileOrBlob;
+        clipState.url = url;
+
+        videoEl.src = url;
+        videoEl.load();
+
+        await new Promise((resolve, reject) => {
+          const onLoaded = () => {
+            cleanup();
+            resolve();
+          };
+          const onError = () => {
+            cleanup();
+            reject(new Error(`Clip ${slot} の動画デコードに失敗しました`));
+          };
+          const cleanup = () => {
+            videoEl.removeEventListener('loadedmetadata', onLoaded);
+            videoEl.removeEventListener('error', onError);
+          };
+          videoEl.addEventListener('loadedmetadata', onLoaded);
+          videoEl.addEventListener('error', onError);
+        });
+
+        let dur = videoEl.duration;
+        if (!Number.isFinite(dur) || dur <= 0) {
+          videoEl.currentTime = 1e6;
+          await new Promise((r) => setTimeout(r, 150));
+          dur = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : 3.0;
+          videoEl.currentTime = 0;
+        }
+        clipState.duration = dur;
+        placeholderEl.classList.add('hidden');
+
+        infoEl.innerHTML = `
+          <span class="truncate max-w-[65%] text-white font-semibold" title="${displayName}">${displayName}</span>
+          <span class="${isA ? 'text-[#00ff9d]' : 'text-[#00d2ff]'}">${videoEl.videoWidth}×${videoEl.videoHeight} / ${dur.toFixed(2)}s</span>
+        `;
+
+        if (isA) {
+          el.sliderStartA.disabled = false;
+          el.sliderEndA.disabled = false;
+          el.sliderStartA.max = Math.max(0.1, dur - 0.3).toFixed(2);
+          el.sliderEndA.max = dur.toFixed(2);
+
+          clipState.start = 0;
+          clipState.end = Math.min(2.0, dur);
+          el.sliderStartA.value = clipState.start;
+          el.sliderEndA.value = clipState.end;
+          updateTrimUI('A');
+          await updateOriginThumbnail();
+        } else {
+          el.sliderStartB.disabled = false;
+          el.sliderDurB.disabled = false;
+          el.sliderStartB.max = Math.max(0.1, dur - 0.3).toFixed(2);
+          el.sliderDurB.max = Math.min(8.0, dur).toFixed(2);
+
+          clipState.start = 0;
+          clipState.clipDuration = Math.min(3.0, dur);
+          el.sliderStartB.value = clipState.start;
+          el.sliderDurB.value = clipState.clipDuration;
+          updateTrimUI('B');
+        }
+      }
+
+      function setupDropzone(slot, dropzoneEl, inputEl) {
+        dropzoneEl.addEventListener('click', () => inputEl.click());
+
+        inputEl.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          try {
+            await loadClipVideo(slot, file, file.name);
+            showToast(`Clip ${slot} に「${file.name}」を読み込みました`, 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+          inputEl.value = '';
+        });
+
+        dropzoneEl.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dropzoneEl.classList.add('border-[#00ff9d]', 'bg-studio-card');
+        });
+        dropzoneEl.addEventListener('dragleave', () => {
+          dropzoneEl.classList.remove('border-[#00ff9d]', 'bg-studio-card');
+        });
+        dropzoneEl.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          dropzoneEl.classList.remove('border-[#00ff9d]', 'bg-studio-card');
+          const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (!file) return;
+          if (!file.type.startsWith('video/')) {
+            showToast('動画ファイル（MP4 / WebM / MOV 等）を選択してください', 'warn');
+            return;
+          }
+          try {
+            await loadClipVideo(slot, file, file.name);
+            showToast(`Clip ${slot} に「${file.name}」を読み込みました`, 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      }
+
+      function updateTrimUI(slot) {
+        if (slot === 'A') {
+          let start = parseFloat(el.sliderStartA.value);
+          let end = parseFloat(el.sliderEndA.value);
+          if (end <= start + 0.25) {
+            end = Math.min(state.clipA.duration, start + 0.25);
+            el.sliderEndA.value = end;
+          }
+          state.clipA.start = start;
+          state.clipA.end = end;
+
+          el.valStartA.textContent = `${start.toFixed(2)}s`;
+          el.valEndA.textContent = `${end.toFixed(2)}s`;
+          el.timeBadgeA.textContent = `${start.toFixed(2)}s → ${end.toFixed(2)}s`;
+        } else {
+          let start = parseFloat(el.sliderStartB.value);
+          let dur = parseFloat(el.sliderDurB.value);
+          const maxAvail = Math.max(0.3, state.clipB.duration - start);
+          if (dur > maxAvail) {
+            dur = maxAvail;
+            el.sliderDurB.value = dur;
+          }
+          state.clipB.start = start;
+          state.clipB.clipDuration = dur;
+
+          el.valStartB.textContent = `${start.toFixed(2)}s`;
+          el.valDurB.textContent = `${dur.toFixed(2)}s`;
+          el.timeBadgeB.textContent = `${start.toFixed(2)}s → ${(start + dur).toFixed(2)}s`;
+        }
+      }
+
+      async function updateOriginThumbnail() {
+        if (!state.clipA.file) return;
+        const targetTime = Math.max(0, state.clipA.end - 0.03);
+        await seekVideo(el.videoPreviewA, targetTime);
+
+        const canvas = el.originThumbCanvas;
+        const ctx = canvas.getContext('2d');
+        drawVideoCover(ctx, el.videoPreviewA, canvas.width, canvas.height);
+        el.originThumbEmpty.classList.add('hidden');
+
+        state.originDataUrl = canvas.toDataURL('image/png');
+        el.abOriginImg.src = state.originDataUrl;
+      }
+
+      // ==========================================
+      // 7. フレーム抽出ヘルパー
+      // ==========================================
+
+      async function extractClipCanvases(videoEl, startSec, durationSec, width, height, fps, onProgress) {
+        const frameCount = Math.max(2, Math.round(durationSec * fps));
+        const canvases = [];
+
+        for (let i = 0; i < frameCount; i++) {
+          const t = startSec + (i / fps);
+          await seekVideo(videoEl, t);
+
+          const c = document.createElement('canvas');
+          c.width = width;
+          c.height = height;
+          const ctx = c.getContext('2d');
+          drawVideoCover(ctx, videoEl, width, height);
+          canvases.push(c);
+
+          if (onProgress && i % 3 === 0) {
+            onProgress(i + 1, frameCount);
+          }
+        }
+        return canvases;
+      }
+
+      function cloneCanvas(sourceCanvas) {
+        const c = document.createElement('canvas');
+        c.width = sourceCanvas.width;
+        c.height = sourceCanvas.height;
+        c.getContext('2d').drawImage(sourceCanvas, 0, 0);
+        return c;
+      }
+
+      // ==========================================
+      // 8. ビジュアライザー制御
+      // ==========================================
+
+      let vizCounts = { total: 0, keptI: 0, delI: 0, bloomP: 0 };
+
+      function resetVisualizer() {
+        vizCounts = { total: 0, keptI: 0, delI: 0, bloomP: 0 };
+        el.chunkVisualizer.innerHTML = '';
+        el.hexHeaderLog.textContent = '';
+        el.statTotal.textContent = '0';
+        el.statKeptI.textContent = '0';
+        el.statDelI.textContent = '0';
+        el.statBloomP.textContent = '0';
+      }
+
+      function appendChunkBadge(kind, label) {
+        const badge = document.createElement('span');
+        if (kind === 'I') {
+          vizCounts.keptI++;
+          vizCounts.total++;
+          badge.className = 'px-1.5 py-0.5 rounded bg-[#00ff9d]/20 text-[#00ff9d] border border-[#00ff9d]/50 font-bold';
+        } else if (kind === 'P') {
+          vizCounts.total++;
+          badge.className = 'px-1.5 py-0.5 rounded bg-[#00d2ff]/15 text-[#00d2ff] border border-[#00d2ff]/40';
+        } else if (kind === 'DEL_I') {
+          vizCounts.delI++;
+          badge.className = 'px-1.5 py-0.5 rounded bg-[#ff2a6d]/25 text-[#ff2a6d] border border-[#ff2a6d]/70 font-bold chunk-deleted';
+        } else if (kind === 'BLOOM_P') {
+          vizCounts.bloomP++;
+          vizCounts.total++;
+          badge.className = 'px-1.5 py-0.5 rounded bg-[#b537f2]/25 text-[#d88cff] border border-[#b537f2]/60 font-bold chunk-bloom';
+        }
+        badge.textContent = label;
+        el.chunkVisualizer.appendChild(badge);
+        el.chunkVisualizer.scrollTop = el.chunkVisualizer.scrollHeight;
+
+        el.statTotal.textContent = String(vizCounts.total);
+        el.statKeptI.textContent = String(vizCounts.keptI);
+        el.statDelI.textContent = String(vizCounts.delI);
+        el.statBloomP.textContent = String(vizCounts.bloomP);
+      }
+
+      // ==========================================
+      // 9. RIFF AVI Binary Surgery + Multi-Size Macroblock & Smoothed Motion Engine
+      // ==========================================
+
+      function writeFourCC(view, offset, str) {
+        for (let i = 0; i < 4; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      }
+
+      function readFourCC(bytes, offset) {
+        return String.fromCharCode(
+          bytes[offset],
+          bytes[offset + 1],
+          bytes[offset + 2],
+          bytes[offset + 3]
+        );
+      }
+
+      function encodeFramesToRiffAviBinary(
+        canvasesA,
+        canvasesB,
+        width,
+        height,
+        fps,
+        blockSize,
+        mvSmoothRatio,
+        corruptionStrength
+      ) {
+        const mbSize = blockSize; // 4, 8, 16, 32
+        const mbCols = Math.ceil(width / mbSize);
+        const mbRows = Math.ceil(height / mbSize);
+        const totalBlocks = mbCols * mbRows;
+        const microSecPerFrame = Math.round(1_000_000 / fps);
+
+        const allCanvases = [...canvasesA, ...canvasesB];
+        const splitIdx = canvasesA.length;
+        const framesData = [];
+
+        const searchRange = mbSize <= 4 ? 12 : mbSize <= 8 ? 16 : 24;
+        const step = mbSize <= 4 ? 1 : 2;
+        const residualKeepRatio = Math.max(0, 1 - corruptionStrength / 85);
+
+        let prevBImgData = null;
+
+        for (let f = 0; f < allCanvases.length; f++) {
+          const ctx = allCanvases[f].getContext('2d');
+          const imgData = ctx.getImageData(0, 0, width, height).data;
+
+          if (f < splitIdx) {
+            // Clip A 区間：無傷保持のためキーフレーム (0x01)
+            const payload = new Uint8Array(1 + imgData.length);
+            payload[0] = 0x01;
+            payload.set(imgData, 1);
+            framesData.push({ isKey: true, isClipA: true, data: payload });
+            prevBImgData = imgData;
+            continue;
+          }
+
+          if (f === splitIdx) {
+            // Clip B 境界フレーム：手術対象キーフレーム (0x01)
+            const payload = new Uint8Array(1 + imgData.length);
+            payload[0] = 0x01;
+            payload.set(imgData, 1);
+            framesData.push({ isKey: true, isClipA: false, data: payload });
+            prevBImgData = imgData;
+            continue;
+          }
+
+          // Clip B 連続フレーム間 (prevBImgData -> imgData) から動きベクトルを抽出
+          const rawDx = new Float32Array(totalBlocks);
+          const rawDy = new Float32Array(totalBlocks);
+
+          for (let by = 0; by < mbRows; by++) {
+            for (let bx = 0; bx < mbCols; bx++) {
+              const bIdx = by * mbCols + bx;
+              const px0 = bx * mbSize;
+              const py0 = by * mbSize;
+              const bw = Math.min(mbSize, width - px0);
+              const bh = Math.min(mbSize, height - py0);
+
+              let zeroSad = 0;
+              for (let y = 0; y < bh; y += step) {
+                const rowOff = ((py0 + y) * width + px0) * 4;
+                for (let x = 0; x < bw; x += step) {
+                  const p = rowOff + x * 4;
+                  zeroSad +=
+                    Math.abs(imgData[p] - prevBImgData[p]) +
+                    Math.abs(imgData[p + 1] - prevBImgData[p + 1]) +
+                    Math.abs(imgData[p + 2] - prevBImgData[p + 2]);
+                }
+              }
+
+              let bestSad = zeroSad * 0.88;
+              let bestDx = 0;
+              let bestDy = 0;
+
+              for (let dy = -searchRange; dy <= searchRange; dy += step) {
+                const refY0 = py0 + dy;
+                if (refY0 < 0 || refY0 + bh > height) continue;
+
+                for (let dx = -searchRange; dx <= searchRange; dx += step) {
+                  if (dx === 0 && dy === 0) continue;
+                  const refX0 = px0 + dx;
+                  if (refX0 < 0 || refX0 + bw > width) continue;
+
+                  let sad = 0;
+                  for (let y = 0; y < bh; y += step) {
+                    const curRow = ((py0 + y) * width + px0) * 4;
+                    const refRow = ((refY0 + y) * width + refX0) * 4;
+                    for (let x = 0; x < bw; x += step) {
+                      const cp = curRow + x * 4;
+                      const rp = refRow + x * 4;
+                      sad +=
+                        Math.abs(imgData[cp] - prevBImgData[rp]) +
+                        Math.abs(imgData[cp + 1] - prevBImgData[rp + 1]) +
+                        Math.abs(imgData[cp + 2] - prevBImgData[rp + 2]);
+                      if (sad >= bestSad) break;
+                    }
+                    if (sad >= bestSad) break;
+                  }
+
+                  if (sad < bestSad) {
+                    bestSad = sad;
+                    bestDx = dx;
+                    bestDy = dy;
+                  }
+                }
+              }
+
+              rawDx[bIdx] = bestDx;
+              rawDy[bIdx] = bestDy;
+            }
+          }
+
+          // モーションベクトル・スムージング（隣接ブロック間の動き平均化）
+          let finalDx = rawDx;
+          let finalDy = rawDy;
+
+          if (mvSmoothRatio > 0) {
+            const passes = mvSmoothRatio >= 0.7 ? 2 : 1;
+            let curX = rawDx;
+            let curY = rawDy;
+
+            for (let pass = 0; pass < passes; pass++) {
+              const nextX = new Float32Array(totalBlocks);
+              const nextY = new Float32Array(totalBlocks);
+
+              for (let by = 0; by < mbRows; by++) {
+                for (let bx = 0; bx < mbCols; bx++) {
+                  const idx = by * mbCols + bx;
+                  let sumX = 0;
+                  let sumY = 0;
+                  let weightSum = 0;
+
+                  for (let ny = -1; ny <= 1; ny++) {
+                    const yy = by + ny;
+                    if (yy < 0 || yy >= mbRows) continue;
+                    for (let nx = -1; nx <= 1; nx++) {
+                      const xx = bx + nx;
+                      if (xx < 0 || xx >= mbCols) continue;
+                      const w = nx === 0 && ny === 0 ? 2 : 1;
+                      const nIdx = yy * mbCols + xx;
+                      sumX += curX[nIdx] * w;
+                      sumY += curY[nIdx] * w;
+                      weightSum += w;
+                    }
+                  }
+
+                  const avgX = sumX / weightSum;
+                  const avgY = sumY / weightSum;
+                  nextX[idx] = curX[idx] * (1 - mvSmoothRatio) + avgX * mvSmoothRatio;
+                  nextY[idx] = curY[idx] * (1 - mvSmoothRatio) + avgY * mvSmoothRatio;
+                }
+              }
+              curX = nextX;
+              curY = nextY;
+            }
+            finalDx = curX;
+            finalDy = curY;
+          }
+
+          // Pフレーム (0x02) ペイロード構築: [type(1), mbSize(1), mvCols, mvRows, residualBytes...]
+          const mvBytes = new Int8Array(totalBlocks * 2);
+          const residualList = [];
+
+          for (let by = 0; by < mbRows; by++) {
+            for (let bx = 0; bx < mbCols; bx++) {
+              const bIdx = by * mbCols + bx;
+              const dx = Math.max(-127, Math.min(127, Math.round(finalDx[bIdx])));
+              const dy = Math.max(-127, Math.min(127, Math.round(finalDy[bIdx])));
+              mvBytes[bIdx * 2] = dx;
+              mvBytes[bIdx * 2 + 1] = dy;
+
+              if (residualKeepRatio > 0.02) {
+                const px0 = bx * mbSize;
+                const py0 = by * mbSize;
+                const bw = Math.min(mbSize, width - px0);
+                const bh = Math.min(mbSize, height - py0);
+
+                // ブロック代表色の差分サンプルを格納
+                const cp = ((py0 + (bh >> 1)) * width + (px0 + (bw >> 1))) * 4;
+                const dr = Math.round((imgData[cp] - prevBImgData[cp]) * residualKeepRatio);
+                const dg = Math.round((imgData[cp + 1] - prevBImgData[cp + 1]) * residualKeepRatio);
+                const db = Math.round((imgData[cp + 2] - prevBImgData[cp + 2]) * residualKeepRatio);
+
+                if (Math.abs(dr) + Math.abs(dg) + Math.abs(db) > 12) {
+                  residualList.push(bIdx & 0xff, (bIdx >> 8) & 0xff, dr & 0xff, dg & 0xff, db & 0xff);
+                }
+              }
+            }
+          }
+
+          const resBytes = new Uint8Array(residualList);
+          const payload = new Uint8Array(2 + mvBytes.byteLength + resBytes.byteLength);
+          payload[0] = 0x02;
+          payload[1] = mbSize;
+          payload.set(new Uint8Array(mvBytes.buffer), 2);
+          payload.set(resBytes, 2 + mvBytes.byteLength);
+
+          framesData.push({ isKey: false, isClipA: false, data: payload });
+          prevBImgData = imgData;
+        }
+
+        // RIFF AVI バイナリコンテナの組み立て
+        let moviContentSize = 4; // 'movi'
+        for (const fr of framesData) {
+          const paddedLen = (fr.data.byteLength + 1) & ~1;
+          moviContentSize += 8 + paddedLen;
+        }
+
+        const hdrlSize = 4 + 64 + 12 + 64 + 48; // 'hdrl' + avih + strl(strh + strf)
+        const riffPayloadSize = 4 + (8 + hdrlSize) + (8 + moviContentSize);
+        const totalFileSize = 8 + riffPayloadSize;
+
+        const aviBuffer = new ArrayBuffer(totalFileSize);
+        const view = new DataView(aviBuffer);
+        const bytes = new Uint8Array(aviBuffer);
+        let pos = 0;
+
+        writeFourCC(view, pos, 'RIFF'); pos += 4;
+        view.setUint32(pos, riffPayloadSize, true); pos += 4;
+        writeFourCC(view, pos, 'AVI '); pos += 4;
+
+        writeFourCC(view, pos, 'LIST'); pos += 4;
+        view.setUint32(pos, hdrlSize, true); pos += 4;
+        writeFourCC(view, pos, 'hdrl'); pos += 4;
+
+        writeFourCC(view, pos, 'avih'); pos += 4;
+        view.setUint32(pos, 56, true); pos += 4;
+        view.setUint32(pos, microSecPerFrame, true); pos += 4;
+        view.setUint32(pos, 10_000_000, true); pos += 4;
+        view.setUint32(pos, 0, true); pos += 4;
+        view.setUint32(pos, 0x10, true); pos += 4;
+        view.setUint32(pos, framesData.length, true); pos += 4;
+        view.setUint32(pos, 0, true); pos += 4;
+        view.setUint32(pos, 1, true); pos += 4;
+        view.setUint32(pos, width * height * 4, true); pos += 4;
+        view.setUint32(pos, width, true); pos += 4;
+        view.setUint32(pos, height, true); pos += 4;
+        pos += 16;
+
+        writeFourCC(view, pos, 'LIST'); pos += 4;
+        view.setUint32(pos, 4 + 64 + 48, true); pos += 4;
+        writeFourCC(view, pos, 'strl'); pos += 4;
+
+        writeFourCC(view, pos, 'strh'); pos += 4;
+        view.setUint32(pos, 56, true); pos += 4;
+        writeFourCC(view, pos, 'vids'); pos += 4;
+        writeFourCC(view, pos, 'XVID'); pos += 4;
+        pos += 12;
+        view.setUint32(pos, 1, true); pos += 4;
+        view.setUint32(pos, fps, true); pos += 4;
+        view.setUint32(pos, 0, true); pos += 4;
+        view.setUint32(pos, framesData.length, true); pos += 4;
+        view.setUint32(pos, width * height * 4, true); pos += 4;
+        view.setUint32(pos, 10000, true); pos += 4;
+        view.setUint32(pos, 0, true); pos += 4;
+        pos += 8;
+
+        writeFourCC(view, pos, 'strf'); pos += 4;
+        view.setUint32(pos, 40, true); pos += 4;
+        view.setUint32(pos, 40, true); pos += 4;
+        view.setInt32(pos, width, true); pos += 4;
+        view.setInt32(pos, height, true); pos += 4;
+        view.setUint16(pos, 1, true); pos += 2;
+        view.setUint16(pos, 24, true); pos += 2;
+        writeFourCC(view, pos, 'XVID'); pos += 4;
+        view.setUint32(pos, width * height * 3, true); pos += 4;
+        pos += 16;
+
+        writeFourCC(view, pos, 'LIST'); pos += 4;
+        view.setUint32(pos, moviContentSize, true); pos += 4;
+        writeFourCC(view, pos, 'movi'); pos += 4;
+
+        for (const fr of framesData) {
+          writeFourCC(view, pos, '00dc'); pos += 4;
+          view.setUint32(pos, fr.data.byteLength, true); pos += 4;
+          bytes.set(fr.data, pos);
+          pos += (fr.data.byteLength + 1) & ~1;
+        }
+
+        return { aviBuffer, splitIdx };
+      }
+
+      function performRiffAviBinarySurgery(aviBuffer, splitIdx, bloomFrames, stripAllI) {
+        const srcBytes = new Uint8Array(aviBuffer);
+        const srcView = new DataView(aviBuffer);
+
+        // 'movi' リストの位置を検索
+        let pos = 12;
+        let moviStart = -1;
+        let moviEnd = -1;
+
+        while (pos + 8 <= srcBytes.length) {
+          const fourCC = readFourCC(srcBytes, pos);
+          const size = srcView.getUint32(pos + 4, true);
+          if (fourCC === 'LIST') {
+            const listType = readFourCC(srcBytes, pos + 8);
+            if (listType === 'movi') {
+              moviStart = pos + 12;
+              moviEnd = pos + 8 + size;
+              break;
+            }
+          }
+          pos += 8 + ((size + 1) & ~1);
+        }
+
+        if (moviStart < 0) {
+          throw new Error('RIFF AVI movi チャンクが見つかりませんでした');
+        }
+
+        const rawChunks = [];
+        let cPos = moviStart;
+        while (cPos + 8 <= moviEnd) {
+          const id = readFourCC(srcBytes, cPos);
+          const size = srcView.getUint32(cPos + 4, true);
+          const data = srcBytes.slice(cPos + 8, cPos + 8 + size);
+          if (id === '00dc') {
+            rawChunks.push({
+              isKey: data[0] === 0x01,
+              data,
+            });
+          }
+          cPos += 8 + ((size + 1) & ~1);
+        }
+
+        const surgeried = [];
+        for (let i = 0; i < splitIdx && i < rawChunks.length; i++) {
+          const c = rawChunks[i];
+          surgeried.push(c);
+          appendChunkBadge(c.isKey ? 'I' : 'P', c.isKey ? `[I:A${i}]` : `[P:A${i}]`);
+        }
+
+        let bloomInjected = false;
+        for (let j = splitIdx; j < rawChunks.length; j++) {
+          const relIdx = j - splitIdx;
+          const c = rawChunks[j];
+
+          if (c.isKey && (relIdx === 0 || stripAllI)) {
+            appendChunkBadge('DEL_I', `[✕ 削除I:B${relIdx}]`);
+            appendHexLog(`[00dc STRIPPED] idx=B#${relIdx} (${c.data.byteLength}B): ${toHexBytes(c.data, 10)} -> DELETED!`);
+            continue;
+          }
+
+          surgeried.push(c);
+          appendChunkBadge('P', `[P:B${relIdx}]`);
+
+          if (!bloomInjected && !c.isKey && bloomFrames > 0) {
+            bloomInjected = true;
+            appendHexLog(`[00dc BLOOM] idx=B#${relIdx} Duplicating ${bloomFrames}x (${c.data.byteLength}B)`);
+            for (let b = 1; b <= bloomFrames; b++) {
+              surgeried.push(c);
+              appendChunkBadge('BLOOM_P', `[P×${b}]`);
+            }
+          }
+        }
+
+        // 外科手術後の新しい RIFF AVI バイナリを再構築
+        const headerPart = srcBytes.slice(0, moviStart - 12);
+        let newMoviSize = 4;
+        for (const ch of surgeried) {
+          newMoviSize += 8 + ((ch.data.byteLength + 1) & ~1);
+        }
+
+        const newTotalSize = headerPart.byteLength + 8 + newMoviSize;
+        const outBuf = new ArrayBuffer(newTotalSize);
+        const outBytes = new Uint8Array(outBuf);
+        const outView = new DataView(outBuf);
+
+        outBytes.set(headerPart, 0);
+        outView.setUint32(4, newTotalSize - 8, true);
+
+        let wPos = headerPart.byteLength;
+        writeFourCC(outView, wPos, 'LIST'); wPos += 4;
+        outView.setUint32(wPos, newMoviSize, true); wPos += 4;
+        writeFourCC(outView, wPos, 'movi'); wPos += 4;
+
+        for (const ch of surgeried) {
+          writeFourCC(outView, wPos, '00dc'); wPos += 4;
+          outView.setUint32(wPos, ch.data.byteLength, true); wPos += 4;
+          outBytes.set(ch.data, wPos);
+          wPos += (ch.data.byteLength + 1) & ~1;
+        }
+
+        return { surgeriedAviBuffer: outBuf, surgeriedChunks: surgeried };
+      }
+
+      async function decodeSurgeriedRiffAviToCanvases(surgeriedAviBuffer, width, height, onFrameRendered) {
+        const bytes = new Uint8Array(surgeriedAviBuffer);
+        const view = new DataView(surgeriedAviBuffer);
+
+        let pos = 12;
+        let moviStart = -1;
+        let moviEnd = -1;
+        while (pos + 8 <= bytes.length) {
+          const fourCC = readFourCC(bytes, pos);
+          const size = view.getUint32(pos + 4, true);
+          if (fourCC === 'LIST' && readFourCC(bytes, pos + 8) === 'movi') {
+            moviStart = pos + 12;
+            moviEnd = pos + 8 + size;
+            break;
+          }
+          pos += 8 + ((size + 1) & ~1);
+        }
+
+        const chunks = [];
+        let cPos = moviStart;
+        while (cPos + 8 <= moviEnd) {
+          const id = readFourCC(bytes, cPos);
+          const size = view.getUint32(cPos + 4, true);
+          if (id === '00dc') {
+            chunks.push(bytes.slice(cPos + 8, cPos + 8 + size));
+          }
+          cPos += 8 + ((size + 1) & ~1);
+        }
+
+        const refFrame = new Uint8ClampedArray(width * height * 4);
+        const nextFrame = new Uint8ClampedArray(width * height * 4);
+        const decodedCanvases = [];
+
+        for (let idx = 0; idx < chunks.length; idx++) {
+          const payload = chunks[idx];
+          const type = payload[0];
+
+          if (type === 0x01) {
+            // Iフレーム: 参照バッファを完全更新
+            refFrame.set(payload.subarray(1, 1 + refFrame.length));
+          } else if (type === 0x02) {
+            // Pフレーム: 参照バッファのピクセルを動きベクトルで引きずる
+            const mbSize = payload[1] || 8;
+            const mbCols = Math.ceil(width / mbSize);
+            const mbRows = Math.ceil(height / mbSize);
+            const totalBlocks = mbCols * mbRows;
+            const mvEnd = 2 + totalBlocks * 2;
+            const mvView = new Int8Array(payload.buffer, payload.byteOffset + 2, totalBlocks * 2);
+
+            nextFrame.set(refFrame);
+
+            for (let by = 0; by < mbRows; by++) {
+              for (let bx = 0; bx < mbCols; bx++) {
+                const bIdx = by * mbCols + bx;
+                const dx = mvView[bIdx * 2];
+                const dy = mvView[bIdx * 2 + 1];
+                if (dx === 0 && dy === 0) continue;
+
+                const px0 = bx * mbSize;
+                const py0 = by * mbSize;
+                const bw = Math.min(mbSize, width - px0);
+                const bh = Math.min(mbSize, height - py0);
+
+                for (let y = 0; y < bh; y++) {
+                  const dstY = py0 + y;
+                  const srcY = Math.max(0, Math.min(height - 1, dstY + dy));
+                  const dstRow = dstY * width;
+                  const srcRow = srcY * width;
+
+                  for (let x = 0; x < bw; x++) {
+                    const dstX = px0 + x;
+                    const srcX = Math.max(0, Math.min(width - 1, dstX + dx));
+                    const dOff = (dstRow + dstX) * 4;
+                    const sOff = (srcRow + srcX) * 4;
+
+                    nextFrame[dOff] = refFrame[sOff];
+                    nextFrame[dOff + 1] = refFrame[sOff + 1];
+                    nextFrame[dOff + 2] = refFrame[sOff + 2];
+                    nextFrame[dOff + 3] = 255;
+                  }
+                }
+              }
+            }
+
+            // 残差色更新（破壊強度が低い場合のみ少しずつBの色を混ぜる）
+            for (let rPos = mvEnd; rPos + 4 < payload.length; rPos += 5) {
+              const bIdx = payload[rPos] | (payload[rPos + 1] << 8);
+              const dr = (payload[rPos + 2] << 24) >> 24;
+              const dg = (payload[rPos + 3] << 24) >> 24;
+              const db = (payload[rPos + 4] << 24) >> 24;
+
+              const bx = bIdx % mbCols;
+              const by = (bIdx / mbCols) | 0;
+              const px0 = bx * mbSize;
+              const py0 = by * mbSize;
+              const bw = Math.min(mbSize, width - px0);
+              const bh = Math.min(mbSize, height - py0);
+
+              for (let y = 0; y < bh; y++) {
+                const row = (py0 + y) * width;
+                for (let x = 0; x < bw; x++) {
+                  const off = (row + px0 + x) * 4;
+                  nextFrame[off] = Math.max(0, Math.min(255, nextFrame[off] + dr));
+                  nextFrame[off + 1] = Math.max(0, Math.min(255, nextFrame[off + 1] + dg));
+                  nextFrame[off + 2] = Math.max(0, Math.min(255, nextFrame[off + 2] + db));
+                }
+              }
+            }
+
+            refFrame.set(nextFrame);
+          }
+
+          const frameCanvas = document.createElement('canvas');
+          frameCanvas.width = width;
+          frameCanvas.height = height;
+          const fCtx = frameCanvas.getContext('2d');
+          const img = new ImageData(new Uint8ClampedArray(refFrame), width, height);
+          fCtx.putImageData(img, 0, 0);
+          decodedCanvases.push(frameCanvas);
+
+          if (onFrameRendered) {
+            onFrameRendered(frameCanvas, idx, chunks.length);
+          }
+
+          if (idx % 6 === 0) {
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+
+        return decodedCanvases;
+      }
+
+      async function runRiffAviDatamoshEngine({
+        canvasesA,
+        canvasesB,
+        width,
+        height,
+        fps,
+        blockSize,
+        mvSmoothRatio,
+        bloomFrames,
+        corruptionStrength,
+        stripAllI,
+        preferredFormat,
+      }) {
+        updateProgress(25, `RIFF AVI バイナリ構築中 (${blockSize}×${blockSize} ブロック解析・スムージング)...`);
+        await new Promise((r) => setTimeout(r, 20));
+
+        const { aviBuffer, splitIdx } = encodeFramesToRiffAviBinary(
+          canvasesA,
+          canvasesB,
+          width,
+          height,
+          fps,
+          blockSize,
+          mvSmoothRatio,
+          corruptionStrength
+        );
+
+        appendHexLog(`[RIFF AVI ENCODED] Total=${formatBytes(aviBuffer.byteLength)} | Block=${blockSize}x${blockSize} | Smooth=${Math.round(mvSmoothRatio * 100)}%`);
+        appendHexLog(`Header: ${toHexBytes(new Uint8Array(aviBuffer, 0, 16), 16)}`);
+
+        updateProgress(45, '00dc キーフレーム削除＆Bloom Pフレーム複製手術を実行中...');
+        const { surgeriedAviBuffer } = performRiffAviBinarySurgery(
+          aviBuffer,
+          splitIdx,
+          bloomFrames,
+          stripAllI
+        );
+
+        if (state.rawAviUrl) URL.revokeObjectURL(state.rawAviUrl);
+        state.rawAviBlob = new Blob([surgeriedAviBuffer], { type: 'video/x-msvideo' });
+        state.rawAviUrl = URL.createObjectURL(state.rawAviBlob);
+        el.btnDownloadRawAvi.classList.remove('hidden');
+        el.btnDownloadRawAvi.classList.add('flex');
+
+        updateProgress(55, '破壊済み RIFF AVI ストリームをデコード描画中...');
+        el.liveRenderCanvas.width = width;
+        el.liveRenderCanvas.height = height;
+        const liveCtx = el.liveRenderCanvas.getContext('2d');
+
+        const decodedCanvases = await decodeSurgeriedRiffAviToCanvases(
+          surgeriedAviBuffer,
+          width,
+          height,
+          (canvas, idx, total) => {
+            liveCtx.drawImage(canvas, 0, 0);
+            const pct = 55 + Math.round(((idx + 1) / total) * 20);
+            updateProgress(pct, `フレーム合成デコード中 (${idx + 1}/${total})...`);
+          }
+        );
+
+        updateProgress(78, `最終 ${preferredFormat.toUpperCase()} コンテナへマルチプレクス中...`);
+        const muxResult = await muxFramesToPlayableVideo(
+          decodedCanvases,
+          width,
+          height,
+          fps,
+          preferredFormat,
+          (done, total) => {
+            const pct = 78 + Math.round((done / total) * 20);
+            updateProgress(pct, `コンテナ書き出し中 (${done}/${total})...`);
+          }
+        );
+
+        return {
+          blob: muxResult.blob,
+          ext: muxResult.ext,
+          formatLabel: muxResult.formatLabel,
+          frameCount: decodedCanvases.length,
+        };
+      }
+
+      // ==========================================
+      // 10. メイン生成パイプライン制御
+      // ==========================================
+
+      async function handleGenerateDatamosh() {
+        if (state.isProcessing) return;
+
+        if (!state.clipA.file || !state.clipB.file) {
+          showToast('先に Clip A と Clip B の両方に動画を読み込むか、「サンプル動画を自動生成」を押してください', 'warn');
+          return;
+        }
+
+        state.isProcessing = true;
+        el.btnGenerateMosh.disabled = true;
+        el.btnDownloadVideo.disabled = true;
+        el.btnDownloadRawAvi.classList.add('hidden');
+        el.btnDownloadRawAvi.classList.remove('flex');
+        el.outputEmptyState.classList.add('hidden');
+        el.outputVideo.classList.add('hidden');
+        el.liveRenderCanvas.classList.remove('hidden');
+        el.playbackToolbar.classList.add('hidden');
+        el.abCompareControls.classList.add('hidden');
+
+        el.monitorBadge.textContent = 'SURGERY LIVE';
+        el.monitorBadge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#ff2a6d] text-white animate-pulse';
+
+        resetVisualizer();
+
+        try {
+          const [resW, resH] = el.selectRes.value.split('x').map(Number);
+          const fps = parseInt(el.selectFps.value, 10);
+          const blockSize = parseInt(el.selectBlockSize.value, 10);
+          const mvSmoothRatio = parseInt(el.sliderMvSmooth.value, 10) / 100;
+          const bloomFrames = parseInt(el.sliderBloom.value, 10);
+          const corruptionStrength = parseInt(el.sliderCorruption.value, 10);
+          const stripAllI = el.toggleStripAllI.checked;
+          const preferredFormat = el.selectFormat.value;
+
+          const durA = Math.max(0.3, state.clipA.end - state.clipA.start);
+          const durB = Math.max(0.4, state.clipB.clipDuration);
+
+          updateProgress(5, 'Clip A のフレームを抽出中（無傷ベース区間）...');
+          const canvasesA = await extractClipCanvases(
+            el.videoPreviewA,
+            state.clipA.start,
+            durA,
+            resW,
+            resH,
+            fps,
+            (done, total) => updateProgress(5 + (done / total) * 8, `Clip A フレーム抽出 (${done}/${total})...`)
+          );
+
+          updateProgress(14, 'Clip B のフレームを抽出中（モーションベクトル解析用）...');
+          const canvasesB = await extractClipCanvases(
+            el.videoPreviewB,
+            state.clipB.start,
+            durB,
+            resW,
+            resH,
+            fps,
+            (done, total) => updateProgress(14 + (done / total) * 9, `Clip B フレーム抽出 (${done}/${total})...`)
+          );
+
+          const result = await runRiffAviDatamoshEngine({
+            canvasesA,
+            canvasesB,
+            width: resW,
+            height: resH,
+            fps,
+            blockSize,
+            mvSmoothRatio,
+            bloomFrames,
+            corruptionStrength,
+            stripAllI,
+            preferredFormat,
+          });
+
+          if (state.outputUrl) {
+            URL.revokeObjectURL(state.outputUrl);
+          }
+          state.outputBlob = result.blob;
+          state.outputUrl = URL.createObjectURL(result.blob);
+          state.outputExt = result.ext;
+
+          el.outputVideo.src = state.outputUrl;
+          el.outputVideo.loop = el.toggleLoop.checked;
+          el.outputVideo.load();
+
+          await new Promise((resolve) => {
+            const onReady = () => {
+              el.outputVideo.removeEventListener('loadedmetadata', onReady);
+              resolve();
+            };
+            el.outputVideo.addEventListener('loadedmetadata', onReady);
+            setTimeout(resolve, 500);
+          });
+
+          const totalSec = result.frameCount / fps;
+          el.liveRenderCanvas.classList.add('hidden');
+          el.outputVideo.classList.remove('hidden');
+          el.playbackToolbar.classList.remove('hidden');
+          el.playbackToolbar.classList.add('flex');
+          el.abCompareControls.classList.remove('hidden');
+          el.abCompareControls.classList.add('flex');
+
+          el.monitorBadge.textContent = 'COMPLETED';
+          el.monitorBadge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#00ff9d] text-black';
+
+          el.exportMetaEngine.textContent = `RIFF AVI (${blockSize}×${blockSize} / Smooth ${Math.round(mvSmoothRatio * 100)}%)`;
+          el.exportMetaFormat.textContent = result.formatLabel;
+          el.exportMetaRes.textContent = `${resW}×${resH} @ ${fps}fps`;
+          el.exportMetaDuration.textContent = `${totalSec.toFixed(2)}s (${result.frameCount}F)`;
+          el.exportMetaSize.textContent = formatBytes(result.blob.size);
+
+          el.btnDownloadVideo.disabled = false;
+          el.btnDownloadLabel.textContent = `動画をダウンロード (.${result.ext})`;
+
+          updateProgress(100, `データモッシュ生成完了！ (${resW}×${resH} / ${totalSec.toFixed(2)}秒 / ${result.ext.toUpperCase()})`);
+          showToast(`データモッシュ動画（${result.ext.toUpperCase()}）の生成が完了しました！`, 'success');
+
+          try {
+            await el.outputVideo.play();
+            el.playPauseIcon.textContent = '⏸';
+            el.playPauseText.textContent = '一時停止';
+          } catch (_) {
+            el.playPauseIcon.textContent = '▶';
+            el.playPauseText.textContent = '再生';
+          }
+        } catch (err) {
+          console.error(err);
+          updateProgress(0, `エラー: ${err.message}`);
+          showToast(err.message || 'データモッシュ生成中にエラーが発生しました', 'error');
+          el.monitorBadge.textContent = 'ERROR';
+          el.monitorBadge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#ff2a6d] text-white';
+        } finally {
+          state.isProcessing = false;
+          el.btnGenerateMosh.disabled = false;
+        }
+      }
+
+      // ==========================================
+      // 11. イベントリスナー登録 & 初期化
+      // ==========================================
+
+      function initEventListeners() {
+        setupDropzone('A', el.dropzoneA, el.fileInputA);
+        setupDropzone('B', el.dropzoneB, el.fileInputB);
+
+        // サンプル動画自動生成
+        el.btnGenerateSamples.addEventListener('click', async () => {
+          if (state.isProcessing) return;
+          el.btnGenerateSamples.disabled = true;
+          const origHtml = el.btnGenerateSamples.innerHTML;
+          el.btnGenerateSamples.innerHTML = `<span class="animate-pulse">生成中...</span>`;
+
+          try {
+            showToast('Clip A（ベース映像）と Clip B（モーション映像）を生成しています...', 'info');
+            const sampleA = await generateProceduralSampleVideo('A', 640, 368, 2.2, 30);
+            const sampleB = await generateProceduralSampleVideo('B', 640, 368, 2.8, 30);
+
+            await loadClipVideo('A', sampleA.blob, 'sample_base_clipA.mp4');
+            await loadClipVideo('B', sampleB.blob, 'sample_motion_clipB.mp4');
+            showToast('サンプル動画2本のセットが完了しました！「データモッシュを生成」を押してください', 'success');
+          } catch (err) {
+            showToast(`サンプル生成失敗: ${err.message}`, 'error');
+          } finally {
+            el.btnGenerateSamples.disabled = false;
+            el.btnGenerateSamples.innerHTML = origHtml;
+          }
+        });
+
+        // Clip A スライダー
+        el.sliderStartA.addEventListener('input', () => updateTrimUI('A'));
+        el.sliderStartA.addEventListener('change', async () => {
+          await seekVideo(el.videoPreviewA, state.clipA.start);
+        });
+        el.sliderEndA.addEventListener('input', () => updateTrimUI('A'));
+        el.sliderEndA.addEventListener('change', async () => {
+          await updateOriginThumbnail();
+        });
+
+        // Clip B スライダー
+        el.sliderStartB.addEventListener('input', () => updateTrimUI('B'));
+        el.sliderStartB.addEventListener('change', async () => {
+          await seekVideo(el.videoPreviewB, state.clipB.start);
+        });
+        el.sliderDurB.addEventListener('input', () => updateTrimUI('B'));
+
+        // マクロブロックサイズ選択
+        el.selectBlockSize.addEventListener('change', () => {
+          const val = el.selectBlockSize.value;
+          const labels = {
+            '4': '4×4 (超微細)',
+            '8': '8×8 (高精細)',
+            '16': '16×16 (王道AVI)',
+            '32': '32×32 (大崩壊)',
+          };
+          el.badgeBlockSize.textContent = labels[val] || `${val}×${val}`;
+        });
+
+        // 動きベクトル・スムージングスライダー
+        el.sliderMvSmooth.addEventListener('input', () => {
+          const v = parseInt(el.sliderMvSmooth.value, 10);
+          const desc = v === 0 ? 'OFF (原形ブロック)' : v < 45 ? '弱め' : v < 80 ? '滑らか' : '極限スムース';
+          el.valMvSmooth.textContent = `${v}% (${desc})`;
+        });
+
+        // Bloom強度スライダー
+        el.sliderBloom.addEventListener('input', () => {
+          el.valBloom.textContent = `${el.sliderBloom.value} フレーム`;
+        });
+
+        // 破壊強度スライダー
+        el.sliderCorruption.addEventListener('input', () => {
+          const v = parseInt(el.sliderCorruption.value, 10);
+          const desc = v < 25 ? 'マイルド' : v < 60 ? '標準モッシュ' : v < 85 ? 'ハード' : '激しく崩壊';
+          el.valCorruption.textContent = `${v}% (${desc})`;
+        });
+
+        // 後続Iフレーム全削除トグル
+        el.toggleStripAllI.addEventListener('change', () => {
+          if (el.toggleStripAllI.checked) {
+            el.stripAllIStatus.textContent = 'ON: 全Iフレームをストリップ';
+            el.stripAllIStatus.className = 'text-[10px] font-mono text-[#00ff9d]';
+          } else {
+            el.stripAllIStatus.textContent = 'OFF: 途中のIフレーム復帰を許可';
+            el.stripAllIStatus.className = 'text-[10px] font-mono text-amber-400';
+          }
+        });
+
+        // 生成ボタン
+        el.btnGenerateMosh.addEventListener('click', handleGenerateDatamosh);
+
+        // 再生コントロール
+        el.btnPlayPause.addEventListener('click', () => {
+          if (el.outputVideo.paused) {
+            el.outputVideo.play();
+            el.playPauseIcon.textContent = '⏸';
+            el.playPauseText.textContent = '一時停止';
+          } else {
+            el.outputVideo.pause();
+            el.playPauseIcon.textContent = '▶';
+            el.playPauseText.textContent = '再生';
+          }
+        });
+
+        el.btnStepBack.addEventListener('click', () => {
+          el.outputVideo.pause();
+          el.playPauseIcon.textContent = '▶';
+          el.playPauseText.textContent = '再生';
+          const fps = parseInt(el.selectFps.value, 10) || 30;
+          el.outputVideo.currentTime = Math.max(0, el.outputVideo.currentTime - 1 / fps);
+        });
+
+        el.btnStepForward.addEventListener('click', () => {
+          el.outputVideo.pause();
+          el.playPauseIcon.textContent = '▶';
+          el.playPauseText.textContent = '再生';
+          const fps = parseInt(el.selectFps.value, 10) || 30;
+          el.outputVideo.currentTime = Math.min(el.outputVideo.duration || 0, el.outputVideo.currentTime + 1 / fps);
+        });
+
+        el.toggleLoop.addEventListener('change', () => {
+          el.outputVideo.loop = el.toggleLoop.checked;
+        });
+
+        el.outputVideo.addEventListener('timeupdate', () => {
+          const cur = el.outputVideo.currentTime || 0;
+          const dur = el.outputVideo.duration || 0;
+          el.outputTimecode.textContent = `${cur.toFixed(2)}s / ${dur.toFixed(2)}s`;
+        });
+
+        // A/B 比較スライダー
+        el.toggleAbCompare.addEventListener('change', () => {
+          const show = el.toggleAbCompare.checked;
+          if (show) {
+            el.abOverlayWrapper.classList.remove('hidden');
+            el.abDividerLine.classList.remove('hidden');
+            el.abSplitSlider.classList.remove('hidden');
+          } else {
+            el.abOverlayWrapper.classList.add('hidden');
+            el.abDividerLine.classList.add('hidden');
+            el.abSplitSlider.classList.add('hidden');
+          }
+        });
+
+        el.abSplitSlider.addEventListener('input', () => {
+          const pct = el.abSplitSlider.value;
+          el.abOverlayWrapper.style.width = `${pct}%`;
+          el.abDividerLine.style.left = `${pct}%`;
+        });
+
+        // 動画ダウンロード
+        el.btnDownloadVideo.addEventListener('click', () => {
+          if (!state.outputUrl) return;
+          const now = new Date();
+          const pad = (n) => String(n).padStart(2, '0');
+          const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+          // パラメータタグ生成: ブロックサイズ_スムージング_Bloom_破壊強度_後続I削除
+          const blockSize = el.selectBlockSize.value;
+          const mvSmooth = el.sliderMvSmooth.value;
+          const bloom = el.sliderBloom.value;
+          const corruption = el.sliderCorruption.value;
+          const stripI = el.toggleStripAllI.checked ? 'on' : 'off';
+          const paramTag = `${blockSize}_${mvSmooth}_${bloom}_${corruption}_${stripI}`;
+
+          const a = document.createElement('a');
+          a.href = state.outputUrl;
+          a.download = `datamosher_${paramTag}_${stamp}.${state.outputExt}`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        });
+
+        // 生 RIFF AVI バイナリダウンロード
+        el.btnDownloadRawAvi.addEventListener('click', () => {
+          if (!state.rawAviUrl) return;
+          const blockSize = el.selectBlockSize.value;
+          const mvSmooth = el.sliderMvSmooth.value;
+          const bloom = el.sliderBloom.value;
+          const corruption = el.sliderCorruption.value;
+          const stripI = el.toggleStripAllI.checked ? 'on' : 'off';
+          const paramTag = `${blockSize}_${mvSmooth}_${bloom}_${corruption}_${stripI}`;
+
+          const a = document.createElement('a');
+          a.href = state.rawAviUrl;
+          a.download = `datamosher_raw_${paramTag}.avi`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        });
+      }
+
+      // 初期化実行
+      checkWebCodecsSupport();
+      initEventListeners();
+    })();
+  </script>
+</body>
+</html>
